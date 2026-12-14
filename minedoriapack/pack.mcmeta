@@ -1,6 +1,7 @@
- {
-       "pack": {
-           "pack_format": 48,
-           "description": "Minedoria RPG-like stats by matias-saavedra-g (GitHub)"
-       }
-   }
+{
+  "pack": {
+    "description": "Minedoria 2: RPG stats (Java 26.3-26.4) by matias-saavedra-g",
+    "min_format": 121,
+    "max_format": 129
+  }
+}

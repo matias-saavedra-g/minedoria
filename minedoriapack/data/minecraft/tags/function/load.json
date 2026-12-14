@@ -1,5 +1,5 @@
 {
-  "values":[
-	"dorias:init"
+  "values": [
+    "dorias:load"
   ]
 }
