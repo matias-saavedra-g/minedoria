@@ -1,0 +1,91 @@
+name: Release datapack
+
+# Builds dist/minedoria.zip with tools/build.py and publishes it as a GitHub
+# release under an automatically generated tag (vMAJOR.MINOR.PATCH).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "minedoriapack/**"
+      - "tools/**"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Which part of the version to increase"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+
+# Never compute two tags at the same time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # Version used when the repository has no vX.Y.Z tag yet.
+  FIRST_VERSION: "2.0.0"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository (with tags)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Build the zip
+        run: python3 tools/build.py --zip
+
+      - name: Check that the generated functions are committed
+        run: |
+          if ! git diff --quiet -- minedoriapack; then
+            echo "::error::tools/build.py changed files in minedoriapack/. Run 'python3 tools/build.py' and commit the result."
+            git diff --stat -- minedoriapack
+            exit 1
+          fi
+
+      - name: Check the zip
+        run: |
+          python3 - <<'PY'
+          import json, zipfile
+          with zipfile.ZipFile("dist/minedoria.zip") as z:
+              assert z.testzip() is None, "corrupt zip"
+              names = z.namelist()
+              assert "pack.mcmeta" in names, "pack.mcmeta must be at the zip root"
+              json.loads(z.read("pack.mcmeta"))
+              print(f"dist/minedoria.zip OK ({len(names)} files)")
+          PY
+
+      - name: Generate the next tag
+        id: tag
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+          if [ -z "$last" ]; then
+            next="v${FIRST_VERSION}"
+          else
+            IFS=. read -r major minor patch <<< "${last#v}"
+            case "$BUMP" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              *)     patch=$((patch + 1)) ;;
+            esac
+            next="v${major}.${minor}.${patch}"
+          fi
+          echo "Previous tag: ${last:-none}, new tag: $next"
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release create "$TAG" dist/minedoria.zip \
+            --target "$GITHUB_SHA" \
+            --title "Minedoria $TAG" \
+            --generate-notes
